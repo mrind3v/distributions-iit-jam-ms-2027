@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { FilterX, Search } from 'lucide-react';
 import { isResponseAttempted } from '../utils/grading';
 import type {
@@ -44,11 +44,31 @@ export const PracticeSidebar: React.FC<PracticeSidebarProps> = ({
 }) => {
   const inMock = Boolean(mockSession);
   const mockSubmitted = Boolean(mockSession?.submittedAt);
+  const [mockPaletteFilter, setMockPaletteFilter] = useState<'ALL' | 'UNANSWERED' | 'MARKED' | 'WRONG'>('ALL');
+
+  useEffect(() => {
+    setMockPaletteFilter('ALL');
+  }, [mockSession?.id]);
 
   const visiblePatterns =
     filters.module === 'ALL'
       ? patterns
       : patterns.filter((p) => p.module === filters.module);
+
+  const paletteProblems = mockSession
+    ? filteredProblems.filter((q) => {
+        if (mockPaletteFilter === 'ALL') return true;
+        if (mockPaletteFilter === 'UNANSWERED') return !isResponseAttempted(mockSession.responses[q.id]);
+        if (mockPaletteFilter === 'MARKED') return mockSession.markedForReview.includes(q.id);
+        if (mockPaletteFilter === 'WRONG') {
+          if (!mockSubmitted) return false;
+          const res = mockSession.responses[q.id];
+          if (!isResponseAttempted(res)) return false;
+          return !attempts[q.id]?.isCorrect;
+        }
+        return true;
+      })
+    : filteredProblems;
 
   const getPaletteStatus = (q: Problem): string => {
     if (mockSession) {
@@ -199,12 +219,51 @@ export const PracticeSidebar: React.FC<PracticeSidebarProps> = ({
         <div className="filter-panel">
           <h2 className="sidebar-title">Mock Palette</h2>
           <p className="muted-note">{mockSession?.title}</p>
+          <div className="mock-palette-tabs" role="group" aria-label="Filter mock palette">
+            <button
+              type="button"
+              className={`mock-palette-tab ${mockPaletteFilter === 'ALL' ? 'mock-palette-tab-active' : ''}`}
+              onClick={() => setMockPaletteFilter('ALL')}
+            >
+              All ({filteredProblems.length})
+            </button>
+            <button
+              type="button"
+              className={`mock-palette-tab ${mockPaletteFilter === 'UNANSWERED' ? 'mock-palette-tab-active' : ''}`}
+              onClick={() => setMockPaletteFilter('UNANSWERED')}
+            >
+              Blank ({filteredProblems.filter((q) => !isResponseAttempted(mockSession?.responses[q.id])).length})
+            </button>
+            <button
+              type="button"
+              className={`mock-palette-tab ${mockPaletteFilter === 'MARKED' ? 'mock-palette-tab-active' : ''}`}
+              onClick={() => setMockPaletteFilter('MARKED')}
+            >
+              Flagged ({mockSession?.markedForReview.length ?? 0})
+            </button>
+            {mockSubmitted ? (
+              <button
+                type="button"
+                className={`mock-palette-tab ${mockPaletteFilter === 'WRONG' ? 'mock-palette-tab-active' : ''}`}
+                onClick={() => setMockPaletteFilter('WRONG')}
+              >
+                Wrong (
+                {
+                  filteredProblems.filter((q) => {
+                    const res = mockSession?.responses[q.id];
+                    return isResponseAttempted(res) && !attempts[q.id]?.isCorrect;
+                  }).length
+                }
+                )
+              </button>
+            ) : null}
+          </div>
         </div>
       )}
 
       <div className="palette-panel">
         <div className="palette-header">
-          <h3 className="palette-title">Questions ({filteredProblems.length})</h3>
+          <h3 className="palette-title">Questions ({paletteProblems.length})</h3>
         </div>
 
         <div className="palette-legend" aria-hidden="true">
@@ -221,7 +280,7 @@ export const PracticeSidebar: React.FC<PracticeSidebarProps> = ({
         </div>
 
         <div className="palette-grid" role="list" aria-label="Question navigator">
-          {filteredProblems.map((q) => {
+          {paletteProblems.map((q) => {
             const isActive = q.id === activeProblemId;
             const statusClass = getPaletteStatus(q);
             return (

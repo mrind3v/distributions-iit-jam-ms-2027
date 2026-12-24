@@ -197,6 +197,18 @@ function deterministicShuffle<T>(items: T[], seed: number): T[] {
   return arr;
 }
 
+export function getRecommendedFullSetDurationMin(problems: Problem[]): number {
+  const totalTarget = problems.reduce((sum, q) => sum + q.targetTimeMin, 0);
+  return Math.max(30, Math.ceil(totalTarget / 10) * 10);
+}
+
+export function getRecommendedModuleDurationMin(problems: Problem[], moduleId: string): number {
+  const sum = problems
+    .filter((q) => q.module === moduleId)
+    .reduce((s, q) => s + q.targetTimeMin, 0);
+  return Math.max(20, Math.ceil(sum / 5) * 5);
+}
+
 export function buildMockConfig(
   preset: MockPreset,
   problems: Problem[],
@@ -204,6 +216,7 @@ export function buildMockConfig(
   negativeMarking: boolean,
   moduleId?: string,
   durationOverrideMin?: number,
+  shuffle = false,
 ): MockConfig {
   const seed = Date.now() & 0xfffffff;
   const pickByFormat = (pool: Problem[], counts: Record<QuestionFormat, number>) => {
@@ -217,6 +230,20 @@ export function buildMockConfig(
     });
     return out.sort((a, b) => a.number - b.number);
   };
+
+  if (preset === 'ENTIRE_SET') {
+    const selected = shuffle
+      ? deterministicShuffle(problems, seed)
+      : [...problems].sort((a, b) => a.number - b.number);
+    return {
+      preset,
+      durationMin: durationOverrideMin ?? getRecommendedFullSetDurationMin(problems),
+      negativeMarking,
+      questionIds: selected.map((q) => q.id),
+      title: `Full-Length Problem Set Test (${selected.length} Qs · All Modules)`,
+      shuffle,
+    };
+  }
 
   if (preset === 'FULL_60') {
     const selected = pickByFormat(problems, { MCQ: 30, MSQ: 10, NAT: 20 });
@@ -243,7 +270,7 @@ export function buildMockConfig(
   if (preset === 'MODULE') {
     const mod = moduleId ?? 'A';
     const selected = problems.filter((p) => p.module === mod).sort((a, b) => a.number - b.number);
-    const estMin = Math.max(30, Math.round(selected.reduce((s, q) => s + q.targetTimeMin, 0)));
+    const estMin = getRecommendedModuleDurationMin(problems, mod);
     return {
       preset,
       moduleId: mod,

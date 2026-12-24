@@ -1,6 +1,7 @@
-import type { MistakeEntry, PersistedState } from '../types/trainer';
+import type { MistakeEntry, MockSession, PersistedState } from '../types/trainer';
 
 const STORAGE_KEY = 'jam-ms-2027-dist-trainer-v1';
+const ACTIVE_MOCK_STORAGE_KEY = 'jam-ms-2027-active-mock-v1';
 
 export function getDefaultState(defaultUnitId: string): PersistedState {
   const prefersDark =
@@ -16,6 +17,7 @@ export function getDefaultState(defaultUnitId: string): PersistedState {
     attempts: {},
     bookmarks: [],
     mistakes: [],
+    mockHistory: [],
   };
 }
 
@@ -35,6 +37,7 @@ export function loadPersistedState(defaultUnitId: string): PersistedState {
       attempts: parsed.attempts && typeof parsed.attempts === 'object' ? parsed.attempts : {},
       bookmarks: Array.isArray(parsed.bookmarks) ? parsed.bookmarks : [],
       mistakes: Array.isArray(parsed.mistakes) ? parsed.mistakes : [],
+      mockHistory: Array.isArray(parsed.mockHistory) ? parsed.mockHistory : [],
     };
   } catch {
     return fallback;
@@ -45,6 +48,34 @@ export function savePersistedState(state: PersistedState): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore quota errors gracefully
+  }
+}
+
+export function loadActiveMockSession(unitId: string): MockSession | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_MOCK_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as MockSession | null;
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (parsed.unitId !== unitId) return null;
+    if (!parsed.config || !Array.isArray(parsed.config.questionIds)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function saveActiveMockSession(session: MockSession | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!session) {
+      window.localStorage.removeItem(ACTIVE_MOCK_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(ACTIVE_MOCK_STORAGE_KEY, JSON.stringify(session));
+    }
   } catch {
     // Ignore quota errors gracefully
   }

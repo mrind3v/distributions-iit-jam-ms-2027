@@ -134,7 +134,7 @@ export interface PracticeFilters {
   query: string;
 }
 
-export type MockPreset = 'FULL_60' | 'QUICK_30' | 'MODULE' | 'WEAK_PATTERNS';
+export type MockPreset = 'ENTIRE_SET' | 'FULL_60' | 'QUICK_30' | 'MODULE' | 'WEAK_PATTERNS';
 
 export interface MockConfig {
   preset: MockPreset;
@@ -143,14 +143,34 @@ export interface MockConfig {
   negativeMarking: boolean;
   questionIds: string[];
   title: string;
+  shuffle?: boolean;
+}
+
+export interface MockHistoryEntry {
+  id: string;
+  unitId: string;
+  preset: MockPreset;
+  title: string;
+  completedAt: string;
+  durationMin: number;
+  elapsedSec: number;
+  totalQuestions: number;
+  attempted: number;
+  correct: number;
+  wrong: number;
+  netMarks: number;
+  maxMarks: number;
+  negativeMarking: boolean;
 }
 
 export interface MockSession {
   id: string;
+  unitId: string;
   title: string;
   config: MockConfig;
   startedAt: number;
   endsAt: number;
+  pausedAt?: number;
   responses: Record<string, UserResponse>;
   markedForReview: string[];
   submittedAt?: number;
@@ -169,7 +189,7 @@ export interface MockSession {
   };
 }
 
-export type AppTab = 'practice' | 'analytics' | 'mistakes';
+export type AppTab = 'practice' | 'mock' | 'analytics' | 'mistakes';
 export type ThemeMode = 'light' | 'dark';
 
 export interface PersistedState {
@@ -180,4 +200,5 @@ export interface PersistedState {
   attempts: Record<string, AttemptRecord>;
   bookmarks: string[];
   mistakes: MistakeEntry[];
+  mockHistory: MockHistoryEntry[];
 }

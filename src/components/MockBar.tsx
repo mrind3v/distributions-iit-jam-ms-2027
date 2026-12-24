@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2, LogOut, Timer } from 'lucide-react';
+import { CheckCircle2, LogOut, Pause, Play, PlusCircle, Timer } from 'lucide-react';
 import { formatMarks } from '../utils/grading';
 import type { MockSession } from '../types/trainer';
 
@@ -7,7 +7,11 @@ interface MockBarProps {
   session: MockSession;
   remainingSec: number;
   answeredCount: number;
+  markedCount: number;
+  isPaused: boolean;
+  onTogglePause: () => void;
   onSubmitMock: () => void;
+  onStartNewMock: () => void;
   onExitMock: () => void;
   onJumpToFirstMissed: () => void;
 }
@@ -25,11 +29,27 @@ export const MockBar: React.FC<MockBarProps> = ({
   session,
   remainingSec,
   answeredCount,
+  markedCount,
+  isPaused,
+  onTogglePause,
   onSubmitMock,
+  onStartNewMock,
   onExitMock,
   onJumpToFirstMissed,
 }) => {
-  const lowTime = !session.submittedAt && remainingSec <= 300;
+  const lowTime = !session.submittedAt && !isPaused && remainingSec <= 300;
+  const totalQuestions = session.config.questionIds.length;
+
+  const handleConfirmSubmit = () => {
+    const unanswered = totalQuestions - answeredCount;
+    if (unanswered > 0) {
+      const ok = window.confirm(
+        `Submit mock now? You still have ${unanswered} unanswered question${unanswered === 1 ? '' : 's'} out of ${totalQuestions}.`,
+      );
+      if (!ok) return;
+    }
+    onSubmitMock();
+  };
 
   return (
     <section className={`mock-bar ${lowTime ? 'mock-bar-urgent' : ''}`} aria-label="Timed mock status">
@@ -41,8 +61,10 @@ export const MockBar: React.FC<MockBarProps> = ({
             <span className="mock-clock" aria-label={`Time remaining ${formatClock(remainingSec)}`}>
               {formatClock(remainingSec)}
             </span>
+            {isPaused ? <span className="mock-paused-pill">Paused</span> : null}
             <span className="mock-progress">
-              {answeredCount} / {session.config.questionIds.length} answered
+              {answeredCount} / {totalQuestions} answered
+              {markedCount > 0 ? ` · ${markedCount} flagged` : ''}
             </span>
           </>
         ) : (
@@ -52,18 +74,30 @@ export const MockBar: React.FC<MockBarProps> = ({
 
       <div className="mock-bar-actions">
         {!session.submittedAt ? (
-          <button type="button" className="btn btn-primary btn-sm" onClick={onSubmitMock}>
-            <CheckCircle2 size={15} aria-hidden="true" />
-            <span>Submit Mock</span>
-          </button>
+          <>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={onTogglePause}>
+              {isPaused ? <Play size={15} aria-hidden="true" /> : <Pause size={15} aria-hidden="true" />}
+              <span>{isPaused ? 'Resume' : 'Pause'}</span>
+            </button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={handleConfirmSubmit}>
+              <CheckCircle2 size={15} aria-hidden="true" />
+              <span>Submit Mock</span>
+            </button>
+          </>
         ) : (
-          <button type="button" className="btn btn-secondary btn-sm" onClick={onJumpToFirstMissed}>
-            Review Missed
-          </button>
+          <>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={onJumpToFirstMissed}>
+              Review Missed
+            </button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={onStartNewMock}>
+              <PlusCircle size={15} aria-hidden="true" />
+              <span>New Mock</span>
+            </button>
+          </>
         )}
         <button type="button" className="btn btn-ghost btn-sm" onClick={onExitMock}>
           <LogOut size={15} aria-hidden="true" />
-          <span>Exit Mock</span>
+          <span>{session.submittedAt ? 'Exit to Setup' : 'Exit Mock'}</span>
         </button>
       </div>
 

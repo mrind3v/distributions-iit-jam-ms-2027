@@ -4,6 +4,7 @@ import {
   BookOpen,
   Moon,
   NotebookPen,
+  Play,
   ShieldCheck,
   Sun,
   Timer,
@@ -12,7 +13,7 @@ import { DEFAULT_UNIT_ID, getUnitById, UNITS } from './data/registry';
 import { QuestionCard } from './components/QuestionCard';
 import { PracticeSidebar } from './components/PracticeSidebar';
 import { SolutionDrawer } from './components/SolutionDrawer';
-import { MockSetupDialog } from './components/MockSetupDialog';
+import { TimedMockView } from './components/TimedMockView';
 import { MockBar } from './components/MockBar';
 import { AnalyticsView } from './components/AnalyticsView';
 import { MistakeLogView } from './components/MistakeLogView';
@@ -25,12 +26,18 @@ import {
   isResponseAttempted,
   scoreMockSession,
 } from './utils/grading';
-import { loadPersistedState, savePersistedState } from './utils/storage';
+import {
+  loadActiveMockSession,
+  loadPersistedState,
+  saveActiveMockSession,
+  savePersistedState,
+} from './utils/storage';
 import type {
   AppTab,
   AttemptRecord,
   MistakeEntry,
   MistakeReason,
+  MockHistoryEntry,
   MockPreset,
   MockSession,
   PersistedState,
@@ -55,10 +62,13 @@ export const App: React.FC = () => {
   const [tab, setTab] = useState<AppTab>('practice');
   const [filters, setFilters] = useState<PracticeFilters>(DEFAULT_FILTERS);
   const [draftResponses, setDraftResponses] = useState<Record<string, UserResponse>>({});
-  const [activeProblemId, setActiveProblemId] = useState<string>('');
+  const [activePracticeProblemId, setActivePracticeProblemId] = useState<string>('');
+  const [activeMockProblemId, setActiveMockProblemId] = useState<string>('');
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [mockDialogOpen, setMockDialogOpen] = useState(false);
-  const [mockSession, setMockSession] = useState<MockSession | null>(null);
+  const [mockSession, setMockSession] = useState<MockSession | null>(() => {
+    const initialState = loadPersistedState(DEFAULT_UNIT_ID);
+    return loadActiveMockSession(initialState.activeUnitId);
+  });
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const activeUnit = useMemo(
@@ -115,19 +125,23 @@ export const App: React.FC = () => {
     document.documentElement.dataset.theme = persisted.theme;
   }, [persisted.theme]);
 
-  // Persist state
+  // Persist user progress & mock history
   useEffect(() => {
     savePersistedState(persisted);
   }, [persisted]);
 
-  // Filtered problems list (or active mock list)
-  const filteredProblems = useMemo(() => {
-    if (mockSession) {
-      return mockSession.config.questionIds
-        .map((id) => problemById.get(id))
-        .filter((q): q is NonNullable<typeof q> => Boolean(q));
-    }
+  // Persist active mock session so multi-hour full-set tests survive refreshes
+  useEffect(() => {
+    saveActiveMockSession(mockSession);
+  }, [mockSession]);
 
+  // Close drawer when switching top-level tabs
+  useEffect(() => {
+    setDrawerOpen(false);
+  }, [tab]);
+
+  // Untimed Practice filtered list
+  const practiceFilteredProblems = useMemo(() => {
     const qText = filters.query.trim().toLowerCase();
     return activeUnit.problems.filter((p) => {
       if (filters.module !== 'ALL' && p.module !== filters.module) return false;
@@ -153,8 +167,6 @@ export const App: React.FC = () => {
       return true;
     });
   }, [
-    mockSession,
-    problemById,
     activeUnit.problems,
     filters,
     persisted.attempts,
@@ -163,45 +175,82 @@ export const App: React.FC = () => {
     patternById,
   ]);
 
-  // Ensure activeProblemId stays inside filteredProblems
-  useEffect(() => {
-    if (filteredProblems.length === 0) return;
-    if (!filteredProblems.some((q) => q.id === activeProblemId)) {
-      setActiveProblemId(filteredProblems[0].id);
-    }
-  }, [filteredProblems, activeProblemId]);
+  // Active Mock problems list
+  const mockProblems = useMemo(() => {
+    if (!mockSession) return [];
+    return mockSession.config.questionIds
+      .map((id) => problemById.get(id))
+      .filter((q): q is NonNullable<typeof q> => Boolean(q));
+  }, [mockSession, problemById]);
 
-  const activeProblem = useMemo(
-    () =>
-      filteredProblems.find((q) => q.id === activeProblemId) ??
-      filteredProblems[0] ??
-      null,
-    [filteredProblems, activeProblemId],
+  // Keep activePracticeProblemId inside practiceFilteredProblems
+  useEffect(() => {
+    if (practiceFilteredProblems.length === 0) return;
+    if (!practiceFilteredProblems.some((q) => q.id === activePracticeProblemId)) {
+      setActivePracticeProblemId(practiceFilteredProblems[0].id);
+    }
+  }, [practiceFilteredProblems, activePracticeProblemId]);
+
+  // Keep activeMockProblemId inside mockProblems
+  useEffect(() => {
+    if (mockProblems.length === 0) return;
+    if (!mockProblems.some((q) => q.id === activeMockProblemId)) {
+      setActiveMockProblemId(mockProblems[0].id);
+    }
+  }, [mockProblems, activeMockProblemId]);
+
+  const isMockTab = tab === 'mock';
+  const isMockActiveInTab = isMockTab && Boolean(mockSession);
+  const currentProblems = isMockActiveInTab ? mockProblems : practiceFilteredProblems;
+  const currentActiveId = isMockActiveInTab ? activeMockProblemId : activePracticeProblemId;
+
+  const setCurrentActiveId = useCallback(
+    (id: string) => {
+      if (isMockActiveInTab) setActiveMockProblemId(id);
+      else setActivePracticeProblemId(id);
+    },
+    [isMockActiveInTab],
   );
 
-  const activeIndex = activeProblem
-    ? filteredProblems.findIndex((q) => q.id === activeProblem.id)
+  const currentProblem = useMemo(
+    () =>
+      currentProblems.find((q) => q.id === currentActiveId) ??
+      currentProblems[0] ??
+      null,
+    [currentProblems, currentActiveId],
+  );
+
+  const currentIndex = currentProblem
+    ? currentProblems.findIndex((q) => q.id === currentProblem.id)
     : -1;
 
-  const activeResponse = useMemo(() => {
-    if (!activeProblem) return emptyResponseFor('MCQ');
-    if (mockSession) {
-      return mockSession.responses[activeProblem.id] ?? emptyResponseFor(activeProblem.format);
+  const currentResponse = useMemo(() => {
+    if (!currentProblem) return emptyResponseFor('MCQ');
+    if (isMockActiveInTab && mockSession) {
+      return mockSession.responses[currentProblem.id] ?? emptyResponseFor(currentProblem.format);
     }
     return (
-      draftResponses[activeProblem.id] ??
-      persisted.attempts[activeProblem.id]?.response ??
-      emptyResponseFor(activeProblem.format)
+      draftResponses[currentProblem.id] ??
+      persisted.attempts[currentProblem.id]?.response ??
+      emptyResponseFor(currentProblem.format)
     );
-  }, [activeProblem, mockSession, draftResponses, persisted.attempts]);
+  }, [currentProblem, isMockActiveInTab, mockSession, draftResponses, persisted.attempts]);
 
   // Submit mock helper
   const submitMock = useCallback(() => {
     setMockSession((prev) => {
       if (!prev || prev.submittedAt) return prev;
+      const submitTs = Date.now();
+      const effectiveEnd = prev.pausedAt ?? submitTs;
+      const remainingAtSubmit = Math.max(0, Math.ceil((prev.endsAt - effectiveEnd) / 1000));
+      const elapsedSec = Math.max(
+        1,
+        Math.min(prev.config.durationMin * 60, prev.config.durationMin * 60 - remainingAtSubmit),
+      );
       const results = scoreMockSession(prev, problemById);
       const nextAttempts: Record<string, AttemptRecord> = {};
-      const ts = new Date().toISOString();
+      const ts = new Date(submitTs).toISOString();
+
       for (const qid of prev.config.questionIds) {
         const q = problemById.get(qid);
         const resp = prev.responses[qid];
@@ -218,17 +267,39 @@ export const App: React.FC = () => {
           attemptsCount: 1,
         };
       }
+
+      const historyEntry: MockHistoryEntry = {
+        id: prev.id,
+        unitId: prev.unitId,
+        preset: prev.config.preset,
+        title: prev.title,
+        completedAt: ts,
+        durationMin: prev.config.durationMin,
+        elapsedSec,
+        totalQuestions: results.totalQuestions,
+        attempted: results.attempted,
+        correct: results.correct,
+        wrong: results.wrong,
+        netMarks: results.netMarks,
+        maxMarks: results.maxMarks,
+        negativeMarking: prev.config.negativeMarking,
+      };
+
       setPersisted((old) => ({
         ...old,
         attempts: { ...old.attempts, ...nextAttempts },
+        mockHistory: old.mockHistory.some((h) => h.id === historyEntry.id)
+          ? old.mockHistory
+          : [historyEntry, ...old.mockHistory].slice(0, 20),
       }));
-      return { ...prev, submittedAt: Date.now(), results };
+
+      return { ...prev, pausedAt: undefined, submittedAt: submitTs, results };
     });
   }, [problemById]);
 
-  // Live timer tick during active mock
+  // Live timer tick during active unpaused mock
   useEffect(() => {
-    if (!mockSession || mockSession.submittedAt) return;
+    if (!mockSession || mockSession.submittedAt || mockSession.pausedAt) return;
     const id = window.setInterval(() => {
       const now = Date.now();
       setNowMs(now);
@@ -239,39 +310,58 @@ export const App: React.FC = () => {
     return () => window.clearInterval(id);
   }, [mockSession, submitMock]);
 
+  const handleTogglePauseMock = useCallback(() => {
+    const now = Date.now();
+    setNowMs(now);
+    setMockSession((prev) => {
+      if (!prev || prev.submittedAt) return prev;
+      if (prev.pausedAt) {
+        const pausedDuration = Math.max(0, now - prev.pausedAt);
+        return {
+          ...prev,
+          pausedAt: undefined,
+          endsAt: prev.endsAt + pausedDuration,
+        };
+      }
+      return { ...prev, pausedAt: now };
+    });
+  }, []);
+
   const handleResponseChange = (next: UserResponse) => {
-    if (!activeProblem) return;
-    if (mockSession && !mockSession.submittedAt) {
+    if (!currentProblem) return;
+    if (isMockActiveInTab && mockSession && !mockSession.submittedAt) {
       setMockSession((prev) =>
-        prev ? { ...prev, responses: { ...prev.responses, [activeProblem.id]: next } } : prev,
+        prev ? { ...prev, responses: { ...prev.responses, [currentProblem.id]: next } } : prev,
       );
       return;
     }
-    setDraftResponses((prev) => ({ ...prev, [activeProblem.id]: next }));
+    if (!isMockActiveInTab) {
+      setDraftResponses((prev) => ({ ...prev, [currentProblem.id]: next }));
+    }
   };
 
   const handleClearResponse = () => {
-    if (!activeProblem) return;
-    handleResponseChange(emptyResponseFor(activeProblem.format));
+    if (!currentProblem) return;
+    handleResponseChange(emptyResponseFor(currentProblem.format));
   };
 
   const handleCheckAnswer = useCallback(() => {
-    if (!activeProblem || mockSession) return;
+    if (!currentProblem || isMockActiveInTab) return;
     const resp =
-      draftResponses[activeProblem.id] ??
-      persisted.attempts[activeProblem.id]?.response ??
-      emptyResponseFor(activeProblem.format);
+      draftResponses[currentProblem.id] ??
+      persisted.attempts[currentProblem.id]?.response ??
+      emptyResponseFor(currentProblem.format);
     if (!isResponseAttempted(resp)) return;
 
-    const graded = evaluateResponse(activeProblem, resp, persisted.negativeMarking);
+    const graded = evaluateResponse(currentProblem, resp, persisted.negativeMarking);
     setPersisted((prev) => {
-      const prevCount = prev.attempts[activeProblem.id]?.attemptsCount ?? 0;
+      const prevCount = prev.attempts[currentProblem.id]?.attemptsCount ?? 0;
       return {
         ...prev,
         attempts: {
           ...prev.attempts,
-          [activeProblem.id]: {
-            problemId: activeProblem.id,
+          [currentProblem.id]: {
+            problemId: currentProblem.id,
             response: resp,
             isCorrect: graded.isCorrect,
             marksAwarded: graded.marksAwarded,
@@ -283,40 +373,40 @@ export const App: React.FC = () => {
         },
       };
     });
-  }, [activeProblem, mockSession, draftResponses, persisted.attempts, persisted.negativeMarking]);
+  }, [currentProblem, isMockActiveInTab, draftResponses, persisted.attempts, persisted.negativeMarking]);
 
   const handleToggleBookmark = useCallback(() => {
-    if (!activeProblem) return;
+    if (!currentProblem) return;
     setPersisted((prev) => {
-      const has = prev.bookmarks.includes(activeProblem.id);
+      const has = prev.bookmarks.includes(currentProblem.id);
       return {
         ...prev,
         bookmarks: has
-          ? prev.bookmarks.filter((id) => id !== activeProblem.id)
-          : [...prev.bookmarks, activeProblem.id],
+          ? prev.bookmarks.filter((id) => id !== currentProblem.id)
+          : [...prev.bookmarks, currentProblem.id],
       };
     });
-  }, [activeProblem]);
+  }, [currentProblem]);
 
   const handleToggleReview = useCallback(() => {
-    if (!activeProblem || !mockSession) return;
+    if (!currentProblem || !mockSession || !isMockActiveInTab) return;
     setMockSession((prev) => {
       if (!prev) return prev;
-      const has = prev.markedForReview.includes(activeProblem.id);
+      const has = prev.markedForReview.includes(currentProblem.id);
       return {
         ...prev,
         markedForReview: has
-          ? prev.markedForReview.filter((id) => id !== activeProblem.id)
-          : [...prev.markedForReview, activeProblem.id],
+          ? prev.markedForReview.filter((id) => id !== currentProblem.id)
+          : [...prev.markedForReview, currentProblem.id],
       };
     });
-  }, [activeProblem, mockSession]);
+  }, [currentProblem, mockSession, isMockActiveInTab]);
 
   const handleSaveMistake = (reason: MistakeReason, note: string, resolved: boolean) => {
-    if (!activeProblem) return;
+    if (!currentProblem) return;
     const now = new Date().toISOString();
     setPersisted((prev) => {
-      const existing = prev.mistakes.find((m) => m.problemId === activeProblem.id);
+      const existing = prev.mistakes.find((m) => m.problemId === currentProblem.id);
       if (existing) {
         return {
           ...prev,
@@ -326,13 +416,13 @@ export const App: React.FC = () => {
         };
       }
       const entry: MistakeEntry = {
-        id: `${activeProblem.id}:${Date.now()}`,
-        problemId: activeProblem.id,
-        unitId: activeProblem.unitId,
-        label: activeProblem.label,
-        patternId: activeProblem.patternId,
-        format: activeProblem.format,
-        difficulty: activeProblem.difficulty,
+        id: `${currentProblem.id}:${Date.now()}`,
+        problemId: currentProblem.id,
+        unitId: currentProblem.unitId,
+        label: currentProblem.label,
+        patternId: currentProblem.patternId,
+        format: currentProblem.format,
+        difficulty: currentProblem.difficulty,
         reason,
         note,
         resolved,
@@ -362,22 +452,27 @@ export const App: React.FC = () => {
 
   const handleStartMock = (
     preset: MockPreset,
-    moduleId: string,
-    durationMin: number,
-    negativeMarking: boolean,
+    opts: {
+      moduleId?: string;
+      durationMin: number;
+      negativeMarking: boolean;
+      shuffle?: boolean;
+    },
   ) => {
     const config = buildMockConfig(
       preset,
       activeUnit.problems,
       weakPatternIds,
-      negativeMarking,
-      moduleId,
-      durationMin,
+      opts.negativeMarking,
+      opts.moduleId,
+      opts.durationMin,
+      opts.shuffle ?? false,
     );
     const start = Date.now();
     setNowMs(start);
     setMockSession({
       id: `mock-${start}`,
+      unitId: activeUnit.unitId,
       title: config.title,
       config,
       startedAt: start,
@@ -385,10 +480,20 @@ export const App: React.FC = () => {
       responses: {},
       markedForReview: [],
     });
-    setActiveProblemId(config.questionIds[0] ?? '');
-    setMockDialogOpen(false);
+    setActiveMockProblemId(config.questionIds[0] ?? '');
     setDrawerOpen(false);
-    setTab('practice');
+    setTab('mock');
+  };
+
+  const handleExitMock = () => {
+    if (mockSession && !mockSession.submittedAt) {
+      const ok = window.confirm(
+        'Exit and discard this in-progress timed mock? Your answers will not be submitted.',
+      );
+      if (!ok) return;
+    }
+    setMockSession(null);
+    setDrawerOpen(false);
   };
 
   const handleJumpToFirstMissed = () => {
@@ -399,23 +504,30 @@ export const App: React.FC = () => {
       const graded = evaluateResponse(q, mockSession.responses[qid], mockSession.config.negativeMarking);
       return graded.attempted && !graded.isCorrect;
     });
-    if (missedId) setActiveProblemId(missedId);
+    if (missedId) setActiveMockProblemId(missedId);
   };
 
   const handlePracticePattern = (patternId: string) => {
-    setMockSession(null);
     setFilters({ ...DEFAULT_FILTERS, patternId });
     setTab('practice');
   };
 
   const handleLaunchWeakQueue = () => {
-    setMockSession(null);
     setFilters({ ...DEFAULT_FILTERS, status: 'WEAK' });
     setTab('practice');
   };
 
+  const handleClearMockHistory = () => {
+    if (!window.confirm('Clear all saved timed mock history records in this browser?')) return;
+    setPersisted((prev) => ({ ...prev, mockHistory: [] }));
+  };
+
   const handleResetProgress = () => {
-    if (!window.confirm('Reset all saved attempts, bookmarks, and mistake log entries for this browser?')) {
+    if (
+      !window.confirm(
+        'Reset all saved attempts, bookmarks, mock history, and mistake log entries for this browser?',
+      )
+    ) {
       return;
     }
     setDraftResponses({});
@@ -425,13 +537,17 @@ export const App: React.FC = () => {
       attempts: {},
       bookmarks: [],
       mistakes: [],
+      mockHistory: [],
     }));
   };
 
-  // Keyboard shortcuts in Practice view
+  // Keyboard shortcuts in Practice view and active unpaused Mock view
   useEffect(() => {
+    const canHandleShortcuts =
+      tab === 'practice' || (tab === 'mock' && Boolean(mockSession) && !mockSession?.pausedAt);
+    if (!canHandleShortcuts) return;
+
     const onKey = (e: KeyboardEvent) => {
-      if (tab !== 'practice' || mockDialogOpen) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
       const target = e.target as HTMLElement | null;
@@ -443,7 +559,7 @@ export const App: React.FC = () => {
       }
 
       if (e.key === 's' || e.key === 'S') {
-        if (activeProblem && (!mockSession || Boolean(mockSession.submittedAt))) {
+        if (currentProblem && (!isMockActiveInTab || Boolean(mockSession?.submittedAt))) {
           e.preventDefault();
           setDrawerOpen((open) => !open);
         }
@@ -454,26 +570,26 @@ export const App: React.FC = () => {
 
       if (
         (e.key === 'p' || e.key === 'P' || e.key === 'ArrowLeft') &&
-        activeIndex > 0
+        currentIndex > 0
       ) {
         e.preventDefault();
-        setActiveProblemId(filteredProblems[activeIndex - 1].id);
+        setCurrentActiveId(currentProblems[currentIndex - 1].id);
       } else if (
         (e.key === 'n' || e.key === 'N' || e.key === 'ArrowRight') &&
-        activeIndex >= 0 &&
-        activeIndex < filteredProblems.length - 1
+        currentIndex >= 0 &&
+        currentIndex < currentProblems.length - 1
       ) {
         e.preventDefault();
-        setActiveProblemId(filteredProblems[activeIndex + 1].id);
+        setCurrentActiveId(currentProblems[currentIndex + 1].id);
       } else if (e.key === 'f' || e.key === 'F') {
-        if (mockSession && !mockSession.submittedAt) {
+        if (isMockActiveInTab && mockSession && !mockSession.submittedAt) {
           e.preventDefault();
           handleToggleReview();
-        } else if (!mockSession) {
+        } else if (!isMockActiveInTab) {
           e.preventDefault();
           handleToggleBookmark();
         }
-      } else if (e.key === 'Enter' && !mockSession && tag !== 'BUTTON' && tag !== 'A') {
+      } else if (e.key === 'Enter' && !isMockActiveInTab && tag !== 'BUTTON' && tag !== 'A') {
         e.preventDefault();
         handleCheckAnswer();
       }
@@ -483,21 +599,26 @@ export const App: React.FC = () => {
   }, [
     tab,
     drawerOpen,
-    mockDialogOpen,
-    activeIndex,
-    filteredProblems,
-    activeProblem,
+    isMockActiveInTab,
+    currentIndex,
+    currentProblems,
+    currentProblem,
     mockSession,
+    setCurrentActiveId,
     handleToggleBookmark,
     handleToggleReview,
     handleCheckAnswer,
   ]);
 
-  const activePattern = activeProblem ? patternById.get(activeProblem.patternId) : null;
-  const remainingSec = mockSession ? Math.max(0, Math.ceil((mockSession.endsAt - nowMs) / 1000)) : 0;
+  const activePattern = currentProblem ? patternById.get(currentProblem.patternId) : null;
+  const effectiveNowMs = mockSession?.pausedAt ?? nowMs;
+  const remainingSec = mockSession
+    ? Math.max(0, Math.ceil((mockSession.endsAt - effectiveNowMs) / 1000))
+    : 0;
   const mockAnsweredCount = mockSession
     ? mockSession.config.questionIds.filter((id) => isResponseAttempted(mockSession.responses[id])).length
     : 0;
+  const hasRunningMock = Boolean(mockSession && !mockSession.submittedAt);
 
   return (
     <div className="app-shell">
@@ -530,6 +651,23 @@ export const App: React.FC = () => {
           >
             <BookOpen size={15} aria-hidden="true" />
             <span>Practice</span>
+          </button>
+          <button
+            type="button"
+            className={`nav-tab ${tab === 'mock' ? 'nav-tab-active' : ''}`}
+            aria-current={tab === 'mock' ? 'page' : undefined}
+            onClick={() => setTab('mock')}
+          >
+            <Timer size={15} aria-hidden="true" />
+            <span>Timed Mock</span>
+            {hasRunningMock ? (
+              <span
+                className="mock-live-badge"
+                aria-label={mockSession?.pausedAt ? 'Paused' : 'In progress'}
+              >
+                {mockSession?.pausedAt ? 'Paused' : 'Live'}
+              </span>
+            ) : null}
           </button>
           <button
             type="button"
@@ -585,15 +723,6 @@ export const App: React.FC = () => {
 
           <button
             type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() => setMockDialogOpen(true)}
-          >
-            <Timer size={15} aria-hidden="true" />
-            <span>Timed Mock</span>
-          </button>
-
-          <button
-            type="button"
             className="btn btn-icon"
             aria-label={`Switch to ${persisted.theme === 'dark' ? 'light' : 'dark'} theme`}
             onClick={() =>
@@ -615,48 +744,55 @@ export const App: React.FC = () => {
       <main id="main-content" className="app-main" tabIndex={-1}>
         {tab === 'practice' ? (
           <>
-            {mockSession ? (
-              <MockBar
-                session={mockSession}
-                remainingSec={remainingSec}
-                answeredCount={mockAnsweredCount}
-                onSubmitMock={submitMock}
-                onExitMock={() => setMockSession(null)}
-                onJumpToFirstMissed={handleJumpToFirstMissed}
-              />
+            {hasRunningMock ? (
+              <div className="mock-bg-banner" role="status">
+                <span>
+                  <Timer size={15} aria-hidden="true" />{' '}
+                  <strong>{mockSession?.title}</strong> is{' '}
+                  {mockSession?.pausedAt ? 'paused' : 'still running'} ({mockAnsweredCount} /{' '}
+                  {mockSession?.config.questionIds.length} answered).
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => setTab('mock')}
+                >
+                  Return to Timed Mock
+                </button>
+              </div>
             ) : null}
 
             <div className="practice-layout">
               <PracticeSidebar
                 modules={activeUnit.modules}
                 patterns={activeUnit.patterns}
-                filteredProblems={filteredProblems}
-                activeProblemId={activeProblem?.id ?? ''}
+                filteredProblems={practiceFilteredProblems}
+                activeProblemId={currentProblem?.id ?? ''}
                 filters={filters}
                 attempts={persisted.attempts}
                 bookmarks={bookmarksSet}
                 weakPatternCount={weakPatternIds.length}
-                mockSession={mockSession}
+                mockSession={null}
                 onFiltersChange={setFilters}
                 onResetFilters={() => setFilters(DEFAULT_FILTERS)}
-                onSelectProblem={(id) => setActiveProblemId(id)}
+                onSelectProblem={(id) => setActivePracticeProblemId(id)}
               />
 
               <section className="practice-stage" aria-label="Active problem">
-                {activeProblem && activePattern ? (
+                {currentProblem && activePattern ? (
                   <QuestionCard
-                    problem={activeProblem}
+                    problem={currentProblem}
                     patternTitle={activePattern.title}
-                    position={activeIndex + 1}
-                    totalFiltered={filteredProblems.length}
-                    response={activeResponse}
-                    attempt={persisted.attempts[activeProblem.id]}
-                    isBookmarked={bookmarksSet.has(activeProblem.id)}
-                    hasMistake={mistakeByProblemId.has(activeProblem.id)}
-                    negativeMarking={mockSession ? mockSession.config.negativeMarking : persisted.negativeMarking}
-                    mockMode={Boolean(mockSession)}
-                    mockSubmitted={Boolean(mockSession?.submittedAt)}
-                    markedForReview={Boolean(mockSession?.markedForReview.includes(activeProblem.id))}
+                    position={currentIndex + 1}
+                    totalFiltered={practiceFilteredProblems.length}
+                    response={currentResponse}
+                    attempt={persisted.attempts[currentProblem.id]}
+                    isBookmarked={bookmarksSet.has(currentProblem.id)}
+                    hasMistake={mistakeByProblemId.has(currentProblem.id)}
+                    negativeMarking={persisted.negativeMarking}
+                    mockMode={false}
+                    mockSubmitted={false}
+                    markedForReview={false}
                     onResponseChange={handleResponseChange}
                     onClearResponse={handleClearResponse}
                     onCheckAnswer={handleCheckAnswer}
@@ -664,15 +800,17 @@ export const App: React.FC = () => {
                     onToggleBookmark={handleToggleBookmark}
                     onToggleReview={handleToggleReview}
                     onPrev={() => {
-                      if (activeIndex > 0) setActiveProblemId(filteredProblems[activeIndex - 1].id);
-                    }}
-                    onNext={() => {
-                      if (activeIndex < filteredProblems.length - 1) {
-                        setActiveProblemId(filteredProblems[activeIndex + 1].id);
+                      if (currentIndex > 0) {
+                        setActivePracticeProblemId(practiceFilteredProblems[currentIndex - 1].id);
                       }
                     }}
-                    hasPrev={activeIndex > 0}
-                    hasNext={activeIndex >= 0 && activeIndex < filteredProblems.length - 1}
+                    onNext={() => {
+                      if (currentIndex < practiceFilteredProblems.length - 1) {
+                        setActivePracticeProblemId(practiceFilteredProblems[currentIndex + 1].id);
+                      }
+                    }}
+                    hasPrev={currentIndex > 0}
+                    hasNext={currentIndex >= 0 && currentIndex < practiceFilteredProblems.length - 1}
                   />
                 ) : (
                   <div className="card-surface empty-state">
@@ -692,6 +830,109 @@ export const App: React.FC = () => {
           </>
         ) : null}
 
+        {tab === 'mock' ? (
+          mockSession ? (
+            <>
+              <MockBar
+                session={mockSession}
+                remainingSec={remainingSec}
+                answeredCount={mockAnsweredCount}
+                markedCount={mockSession.markedForReview.length}
+                isPaused={Boolean(mockSession.pausedAt)}
+                onTogglePause={handleTogglePauseMock}
+                onSubmitMock={submitMock}
+                onStartNewMock={() => {
+                  setMockSession(null);
+                  setDrawerOpen(false);
+                }}
+                onExitMock={handleExitMock}
+                onJumpToFirstMissed={handleJumpToFirstMissed}
+              />
+
+              <div className="practice-layout">
+                <PracticeSidebar
+                  modules={activeUnit.modules}
+                  patterns={activeUnit.patterns}
+                  filteredProblems={mockProblems}
+                  activeProblemId={currentProblem?.id ?? ''}
+                  filters={filters}
+                  attempts={persisted.attempts}
+                  bookmarks={bookmarksSet}
+                  weakPatternCount={weakPatternIds.length}
+                  mockSession={mockSession}
+                  onFiltersChange={setFilters}
+                  onResetFilters={() => setFilters(DEFAULT_FILTERS)}
+                  onSelectProblem={(id) => setActiveMockProblemId(id)}
+                />
+
+                <section className="practice-stage" aria-label="Timed mock question">
+                  {mockSession.pausedAt ? (
+                    <div className="card-surface mock-paused-card">
+                      <Timer size={32} aria-hidden="true" />
+                      <h2>Test Paused</h2>
+                      <p className="muted-note">
+                        Your timer and answers ({mockAnsweredCount} / {mockProblems.length} answered) are safely saved locally. Resume when you are ready to continue.
+                      </p>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={handleTogglePauseMock}
+                      >
+                        <Play size={16} aria-hidden="true" />
+                        <span>Resume Test</span>
+                      </button>
+                    </div>
+                  ) : currentProblem && activePattern ? (
+                    <QuestionCard
+                      problem={currentProblem}
+                      patternTitle={activePattern.title}
+                      position={currentIndex + 1}
+                      totalFiltered={mockProblems.length}
+                      response={currentResponse}
+                      attempt={persisted.attempts[currentProblem.id]}
+                      isBookmarked={bookmarksSet.has(currentProblem.id)}
+                      hasMistake={mistakeByProblemId.has(currentProblem.id)}
+                      negativeMarking={mockSession.config.negativeMarking}
+                      mockMode={true}
+                      mockSubmitted={Boolean(mockSession.submittedAt)}
+                      markedForReview={mockSession.markedForReview.includes(currentProblem.id)}
+                      onResponseChange={handleResponseChange}
+                      onClearResponse={handleClearResponse}
+                      onCheckAnswer={handleCheckAnswer}
+                      onOpenDrawer={() => setDrawerOpen(true)}
+                      onToggleBookmark={handleToggleBookmark}
+                      onToggleReview={handleToggleReview}
+                      onPrev={() => {
+                        if (currentIndex > 0) {
+                          setActiveMockProblemId(mockProblems[currentIndex - 1].id);
+                        }
+                      }}
+                      onNext={() => {
+                        if (currentIndex < mockProblems.length - 1) {
+                          setActiveMockProblemId(mockProblems[currentIndex + 1].id);
+                        }
+                      }}
+                      hasPrev={currentIndex > 0}
+                      hasNext={currentIndex >= 0 && currentIndex < mockProblems.length - 1}
+                    />
+                  ) : null}
+                </section>
+              </div>
+            </>
+          ) : (
+            <TimedMockView
+              unitTitle={activeUnit.shortTitle}
+              problems={activeUnit.problems}
+              modules={activeUnit.modules}
+              weakPatternCount={weakPatternIds.length}
+              defaultNegativeMarking={persisted.negativeMarking}
+              history={persisted.mockHistory.filter((h) => h.unitId === activeUnit.unitId)}
+              onStart={handleStartMock}
+              onClearHistory={handleClearMockHistory}
+            />
+          )
+        ) : null}
+
         {tab === 'analytics' ? (
           <AnalyticsView
             modules={activeUnit.modules}
@@ -709,9 +950,8 @@ export const App: React.FC = () => {
           <MistakeLogView
             mistakes={persisted.mistakes}
             onJumpToProblem={(problemId) => {
-              setMockSession(null);
               setFilters(DEFAULT_FILTERS);
-              setActiveProblemId(problemId);
+              setActivePracticeProblemId(problemId);
               setTab('practice');
             }}
             onToggleResolved={handleToggleMistakeResolved}
@@ -726,27 +966,18 @@ export const App: React.FC = () => {
         </p>
       </footer>
 
-      {activeProblem && activePattern ? (
+      {currentProblem && activePattern ? (
         <SolutionDrawer
           open={drawerOpen}
-          problem={activeProblem}
+          problem={currentProblem}
           pattern={activePattern}
-          attempt={persisted.attempts[activeProblem.id]}
-          mistake={mistakeByProblemId.get(activeProblem.id)}
+          attempt={persisted.attempts[currentProblem.id]}
+          mistake={mistakeByProblemId.get(currentProblem.id)}
           onClose={() => setDrawerOpen(false)}
           onSaveMistake={handleSaveMistake}
           onDeleteMistake={handleDeleteMistake}
         />
       ) : null}
-
-      <MockSetupDialog
-        open={mockDialogOpen}
-        modules={activeUnit.modules}
-        weakPatternCount={weakPatternIds.length}
-        defaultNegativeMarking={persisted.negativeMarking}
-        onClose={() => setMockDialogOpen(false)}
-        onStart={handleStartMock}
-      />
     </div>
   );
 };
