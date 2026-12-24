@@ -377,7 +377,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
       </div>
 
       <p className="kbd-hint">
-        Shortcuts: <kbd>←</kbd>/<kbd>→</kbd> navigate · <kbd>Enter</kbd> check · <kbd>S</kbd> solution drawer · <kbd>F</kbd> save
+        Shortcuts: <kbd>P</kbd>/<kbd>←</kbd> prev · <kbd>N</kbd>/<kbd>→</kbd> next · <kbd>Enter</kbd> submit · <kbd>S</kbd> solution · <kbd>F</kbd> flag
       </p>
     </article>
   );

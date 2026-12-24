@@ -9,7 +9,7 @@ Interactive CBT-style exam practice web app covering **Univariate Distributions 
 - **180 verified `[PYQ-Style]` problems** (`72 MCQ · 48 MSQ · 60 NAT`) across **36 patterns (`P01`–`P36`)** and **6 modules (`A`–`F`)** — strictly audited for 2027 Sections 5–8 (no Confidence Intervals, no PGF, no standalone Lognormal, no Trivariate Normal).
 - **Bundled KaTeX rendering** for statements, options, micro-solutions, `"Spot It Fast"` cues, and trap notes (`1,341` math fields validated with `0` errors).
 - **Authentic MCQ / MSQ / NAT grading engine** with JAM-style negative-marking toggle (`-1/3` for 1-mark MCQ, `-2/3` for 2-mark MCQ; `0` for MSQ/NAT), strict set equality on MSQ, and rounding/tolerance windows on NAT.
-- **Practice filters & search** (module, pattern, format, difficulty, status, hybrid/twist toggle, keyword search) + color/status question palette + keyboard shortcuts (`←`, `→`, `Enter`, `S`, `F`).
+- **Practice filters & search** (module, pattern, format, difficulty, status, hybrid/twist toggle, keyword search) + color/status question palette + keyboard shortcuts (`P`/`←` prev, `N`/`→` next, `Enter` submit, `S` solution toggle, `F` flag/save).
 - **Timed Mock Mode** (60-Q Full JAM-style sprint, 30-Q Quick Drill, single-module sprint, or Weak-Pattern Recovery Sprint) with live countdown timer and post-mock score report.
 - **Analytics & Weak-Pattern Queue** across modules `A`–`F` and all 36 patterns `P01`–`P36`.
 - **Expandable Solution & Revision Drawer** with exact answer key, fast exam-hall micro-solution, `"Spot It Fast"` cue, common mistake warning, and **persistent Mistake Log** (`localStorage` + JSON/CSV export).

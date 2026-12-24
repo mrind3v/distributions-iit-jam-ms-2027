@@ -298,7 +298,7 @@ export const App: React.FC = () => {
     });
   }, [activeProblem]);
 
-  const handleToggleReview = () => {
+  const handleToggleReview = useCallback(() => {
     if (!activeProblem || !mockSession) return;
     setMockSession((prev) => {
       if (!prev) return prev;
@@ -310,7 +310,7 @@ export const App: React.FC = () => {
           : [...prev.markedForReview, activeProblem.id],
       };
     });
-  };
+  }, [activeProblem, mockSession]);
 
   const handleSaveMistake = (reason: MistakeReason, note: string, resolved: boolean) => {
     if (!activeProblem) return;
@@ -431,18 +431,50 @@ export const App: React.FC = () => {
   // Keyboard shortcuts in Practice view
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (tab !== 'practice' || drawerOpen || mockDialogOpen) return;
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (e.key === 'ArrowLeft' && activeIndex > 0) {
+      if (tab !== 'practice' || mockDialogOpen) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
+      if (tag === 'INPUT') {
+        const inputType = (target as HTMLInputElement).type;
+        if (inputType !== 'radio' && inputType !== 'checkbox') return;
+      }
+
+      if (e.key === 's' || e.key === 'S') {
+        if (activeProblem && (!mockSession || Boolean(mockSession.submittedAt))) {
+          e.preventDefault();
+          setDrawerOpen((open) => !open);
+        }
+        return;
+      }
+
+      if (drawerOpen) return;
+
+      if (
+        (e.key === 'p' || e.key === 'P' || e.key === 'ArrowLeft') &&
+        activeIndex > 0
+      ) {
+        e.preventDefault();
         setActiveProblemId(filteredProblems[activeIndex - 1].id);
-      } else if (e.key === 'ArrowRight' && activeIndex >= 0 && activeIndex < filteredProblems.length - 1) {
+      } else if (
+        (e.key === 'n' || e.key === 'N' || e.key === 'ArrowRight') &&
+        activeIndex >= 0 &&
+        activeIndex < filteredProblems.length - 1
+      ) {
+        e.preventDefault();
         setActiveProblemId(filteredProblems[activeIndex + 1].id);
-      } else if ((e.key === 's' || e.key === 'S') && activeProblem && (!mockSession || mockSession.submittedAt)) {
-        setDrawerOpen(true);
-      } else if ((e.key === 'f' || e.key === 'F') && !mockSession) {
-        handleToggleBookmark();
-      } else if (e.key === 'Enter' && !mockSession) {
+      } else if (e.key === 'f' || e.key === 'F') {
+        if (mockSession && !mockSession.submittedAt) {
+          e.preventDefault();
+          handleToggleReview();
+        } else if (!mockSession) {
+          e.preventDefault();
+          handleToggleBookmark();
+        }
+      } else if (e.key === 'Enter' && !mockSession && tag !== 'BUTTON' && tag !== 'A') {
+        e.preventDefault();
         handleCheckAnswer();
       }
     };
@@ -457,6 +489,7 @@ export const App: React.FC = () => {
     activeProblem,
     mockSession,
     handleToggleBookmark,
+    handleToggleReview,
     handleCheckAnswer,
   ]);
 
