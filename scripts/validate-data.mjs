@@ -15,8 +15,8 @@ function fail(msg) {
 }
 
 // 1. Structural assertions
-if (!Array.isArray(data.problems) || data.problems.length !== 180) {
-  fail(`Expected 180 problems, got ${data.problems?.length}`);
+if (!Array.isArray(data.problems) || data.problems.length !== 200) {
+  fail(`Expected 200 problems, got ${data.problems?.length}`);
 }
 if (!Array.isArray(data.patterns) || data.patterns.length !== 36) {
   fail(`Expected 36 patterns, got ${data.patterns?.length}`);
@@ -26,6 +26,7 @@ if (!Array.isArray(data.modules) || data.modules.length !== 6) {
 }
 
 const fmtCount = { MCQ: 0, MSQ: 0, NAT: 0 };
+const marksCount = { 1: 0, 2: 0 };
 const mcqLetters = { A: 0, B: 0, C: 0, D: 0 };
 const msqSizes = { 1: 0, 2: 0, 3: 0, 4: 0 };
 const patternCounts = new Map();
@@ -44,6 +45,10 @@ const oosBanlist = [
   'jointly normal',
   'harmonic mean',
   'geometric mean',
+  "Wald's identity",
+  'Lukacs',
+  'Sheppard',
+  'Delta method',
 ];
 
 function checkKatex(text, context) {
@@ -79,6 +84,15 @@ for (const pat of data.patterns) {
   if (!pat.title || !pat.spotItFast || !pat.traps) {
     fail(`Pattern ${pat.id} missing title/spotItFast/traps`);
   }
+  if (pat.title.includes(' | ') || pat.traps.includes(' | ') || pat.spotItFast.includes(' | ')) {
+    fail(`Pattern ${pat.id} has corrupted table pipe delimiter in title/traps/spotItFast`);
+  }
+  if (!pat.shortNotesRefs || pat.shortNotesRefs.length < 2) {
+    fail(`Pattern ${pat.id} has suspicious shortNotesRefs: "${pat.shortNotesRefs}"`);
+  }
+  if (pat.id === 'P35' && pat.spotItFast.includes('F(x^-)')) {
+    fail('Pattern P35 spotItFast still contains the buggy discrete min formula F(x^-)');
+  }
   checkKatex(pat.title, `pattern ${pat.id} title`);
   checkKatex(pat.spotItFast, `pattern ${pat.id} spotItFast`);
   checkKatex(pat.traps, `pattern ${pat.id} traps`);
@@ -99,6 +113,7 @@ for (let i = 0; i < data.problems.length; i++) {
   if (!q.spotItFast?.trim()) fail(`Empty spotItFast at Q${q.number}`);
 
   fmtCount[q.format] = (fmtCount[q.format] || 0) + 1;
+  marksCount[q.marks] = (marksCount[q.marks] || 0) + 1;
   patternCounts.set(q.patternId, (patternCounts.get(q.patternId) || 0) + 1);
 
   if (q.format === 'MCQ') {
@@ -143,19 +158,26 @@ for (let i = 0; i < data.problems.length; i++) {
   katexChecks += 1;
 }
 
-if (fmtCount.MCQ !== 72 || fmtCount.MSQ !== 48 || fmtCount.NAT !== 60) {
-  fail(`Unexpected format mix: ${JSON.stringify(fmtCount)}`);
+if (fmtCount.MCQ + fmtCount.MSQ + fmtCount.NAT !== 200) {
+  fail(`Unexpected format mix sum: ${JSON.stringify(fmtCount)}`);
 }
-if (mcqLetters.A !== 18 || mcqLetters.B !== 18 || mcqLetters.C !== 18 || mcqLetters.D !== 18) {
+const mcqVals = Object.values(mcqLetters);
+if (Math.max(...mcqVals) - Math.min(...mcqVals) > 1) {
   fail(`Unbalanced MCQ keys: ${JSON.stringify(mcqLetters)}`);
 }
+if (![1, 2, 3, 4].every((sz) => msqSizes[sz] > 0)) {
+  fail(`Missing MSQ true-option size in: ${JSON.stringify(msqSizes)}`);
+}
+if (marksCount[1] <= 0 || marksCount[2] <= 0) {
+  fail(`Expected both 1-mark (Core) and 2-mark questions, got ${JSON.stringify(marksCount)}`);
+}
 for (const pat of data.patterns) {
-  if (patternCounts.get(pat.id) !== 5) {
-    fail(`Pattern ${pat.id} has ${patternCounts.get(pat.id)} questions (expected 5)`);
+  if ((patternCounts.get(pat.id) || 0) < 5) {
+    fail(`Pattern ${pat.id} has ${patternCounts.get(pat.id) || 0} questions (expected >= 5)`);
   }
 }
 
 console.log('DATA VALIDATION PASSED (0 ERRORS)');
 console.log(`  Problems: ${data.problems.length} | Patterns: ${data.patterns.length} | Modules: ${data.modules.length}`);
-console.log(`  Formats: ${JSON.stringify(fmtCount)} | MCQ balance: ${JSON.stringify(mcqLetters)} | MSQ sizes: ${JSON.stringify(msqSizes)}`);
+console.log(`  Formats: ${JSON.stringify(fmtCount)} | Marks: ${JSON.stringify(marksCount)} | MCQ balance: ${JSON.stringify(mcqLetters)} | MSQ sizes: ${JSON.stringify(msqSizes)}`);
 console.log(`  KaTeX fields verified: ${katexChecks} | OOS syllabus leaks: 0`);

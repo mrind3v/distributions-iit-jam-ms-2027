@@ -18,14 +18,51 @@ function stripMarkdownBoldCode(str) {
   return str.replace(/^\*\*|\*\*$/g, '').replace(/^`|`$/g, '').trim();
 }
 
+// Math-aware Markdown table row splitter (ignores '|' inside $...$ spans and escaped '\|')
+function splitMdTableRow(line) {
+  const cells = [];
+  let buf = '';
+  let inMath = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '\\' && i + 1 < line.length && (line[i + 1] === '|' || line[i + 1] === '$')) {
+      buf += ch + line[i + 1];
+      i += 1;
+      continue;
+    }
+    if (ch === '$') {
+      inMath = !inMath;
+      buf += ch;
+    } else if (ch === '|' && !inMath) {
+      cells.push(buf.trim());
+      buf = '';
+    } else {
+      buf += ch;
+    }
+  }
+  cells.push(buf.trim());
+  // Drop leading/trailing empty entries produced by outer pipes
+  if (cells.length >= 2 && cells[0] === '' && cells[cells.length - 1] === '') {
+    return cells.slice(1, -1);
+  }
+  return cells;
+}
+
 // 1. Parse Section 1.4 Master Pattern Taxonomy
 const taxSection = md.split('### 1.4 Master Pattern Taxonomy')[1].split('\n---\n')[0];
 const patterns = [];
-const patternRowRe = /^\|\s*\*\*`(P\d{2})`\*\*\s*\|\s*([A-F])\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|$/;
 for (const line of taxSection.split('\n')) {
-  const m = line.match(patternRowRe);
-  if (!m) continue;
-  const [, id, module, rawTitle, rawNotes, rawPyq, traps, spotItFast] = m;
+  if (!line.startsWith('| **`P')) continue;
+  const cols = splitMdTableRow(line);
+  if (cols.length !== 7) {
+    throw new Error(`Expected 7 columns in taxonomy row, got ${cols.length}: ${line}`);
+  }
+  const [rawId, module, rawTitle, rawNotes, rawPyq, traps, spotItFast] = cols;
+  const idMatch = rawId.match(/`(P\d{2})`/);
+  if (!idMatch) {
+    throw new Error(`Could not parse pattern ID from: ${rawId}`);
+  }
+  const id = idMatch[1];
   const gapMatch = rawTitle.match(/`\[(UNDER-REP|MISSING|MAJOR GAP)\]`/i);
   const cleanTitle = rawTitle
     .replace(/\*\*`\[(UNDER-REP|MISSING|MAJOR GAP)\]`\*\*/gi, '')
@@ -83,8 +120,8 @@ while ((qm = qHeaderRe.exec(step2)) !== null) {
     isHybridTwist: Boolean(qm[6]),
   });
 }
-if (qStarts.length !== 180) {
-  throw new Error(`Expected 180 questions in Step 2, got ${qStarts.length}`);
+if (qStarts.length !== 200) {
+  throw new Error(`Expected 200 questions in Step 2, got ${qStarts.length}`);
 }
 
 const rawQuestions = new Map();
@@ -140,8 +177,8 @@ while ((tk = tableRowRe.exec(keySection)) !== null) {
     display: tk[4].trim(),
   });
 }
-if (tableKeyMap.size !== 180) {
-  throw new Error(`Expected 180 entries in Section 3.1 table, got ${tableKeyMap.size}`);
+if (tableKeyMap.size !== 200) {
+  throw new Error(`Expected 200 entries in Section 3.1 table, got ${tableKeyMap.size}`);
 }
 
 // 4. Parse Section 3.2 Micro-Solutions
@@ -160,8 +197,8 @@ while ((sm = solHeaderRe.exec(solSection)) !== null) {
     tol: sm[5] !== undefined ? Number(sm[5]) : null,
   });
 }
-if (sStarts.length !== 180) {
-  throw new Error(`Expected 180 micro-solutions in Section 3.2, got ${sStarts.length}`);
+if (sStarts.length !== 200) {
+  throw new Error(`Expected 200 micro-solutions in Section 3.2, got ${sStarts.length}`);
 }
 
 const unitId = 'distributions-2027';
@@ -233,7 +270,7 @@ for (let i = 0; i < sStarts.length; i++) {
     };
   }
 
-  const marks = cur.difficulty === 'Core' ? 1 : 2;
+  const marks = rq.difficulty === 'Core' ? 1 : 2;
   problems.push({
     id: `${unitId}:Q${cur.number}`,
     unitId,
@@ -267,7 +304,7 @@ const dataset = {
   exam: 'IIT JAM MS 2027',
   syllabusSections: 'Sections 5, 6, 7 & 8',
   description:
-    '180 strictly JAM MS 2027-aligned PYQ-style problems synthesized from official syllabus Sections 5–8, v2 short notes, and 2005–2026 PYQs (CI & out-of-unit items excluded).',
+    '200 strictly JAM MS 2027-aligned PYQ-style problems synthesized from official syllabus Sections 5–8, v2 short notes, and 2005–2026 PYQs (CI & out-of-unit items excluded).',
   sourceFile: 'Distributions_Limit_Theorems_Sampling_JAM_MS_2027_Problem_Set.md',
   modules,
   patterns,
