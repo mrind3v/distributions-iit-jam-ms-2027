@@ -25,6 +25,7 @@ import {
   getWeakPatternIds,
   isResponseAttempted,
   scoreMockSession,
+  toggleMsqOption,
 } from './utils/grading';
 import {
   loadActiveMockSession,
@@ -40,6 +41,7 @@ import type {
   MockHistoryEntry,
   MockPreset,
   MockSession,
+  OptionId,
   PersistedState,
   PracticeFilters,
   UserResponse,
@@ -327,18 +329,21 @@ export const App: React.FC = () => {
     });
   }, []);
 
-  const handleResponseChange = (next: UserResponse) => {
-    if (!currentProblem) return;
-    if (isMockActiveInTab && mockSession && !mockSession.submittedAt) {
-      setMockSession((prev) =>
-        prev ? { ...prev, responses: { ...prev.responses, [currentProblem.id]: next } } : prev,
-      );
-      return;
-    }
-    if (!isMockActiveInTab) {
-      setDraftResponses((prev) => ({ ...prev, [currentProblem.id]: next }));
-    }
-  };
+  const handleResponseChange = useCallback(
+    (next: UserResponse) => {
+      if (!currentProblem) return;
+      if (isMockActiveInTab && mockSession && !mockSession.submittedAt) {
+        setMockSession((prev) =>
+          prev ? { ...prev, responses: { ...prev.responses, [currentProblem.id]: next } } : prev,
+        );
+        return;
+      }
+      if (!isMockActiveInTab) {
+        setDraftResponses((prev) => ({ ...prev, [currentProblem.id]: next }));
+      }
+    },
+    [currentProblem, isMockActiveInTab, mockSession],
+  );
 
   const handleClearResponse = () => {
     if (!currentProblem) return;
@@ -568,6 +573,29 @@ export const App: React.FC = () => {
 
       if (drawerOpen) return;
 
+      const keyToOption: Record<string, OptionId> = {
+        '1': 'A',
+        '2': 'B',
+        '3': 'C',
+        '4': 'D',
+      };
+      const optId = keyToOption[e.key];
+      if (optId && currentProblem && !(isMockActiveInTab && mockSession?.submittedAt)) {
+        if (currentProblem.options.some((o) => o.id === optId)) {
+          if (currentProblem.format === 'MCQ') {
+            e.preventDefault();
+            handleResponseChange({ kind: 'MCQ', selected: optId });
+            return;
+          }
+          if (currentProblem.format === 'MSQ') {
+            e.preventDefault();
+            const cur = currentResponse.kind === 'MSQ' ? currentResponse.selected : [];
+            handleResponseChange({ kind: 'MSQ', selected: toggleMsqOption(cur, optId) });
+            return;
+          }
+        }
+      }
+
       if (
         (e.key === 'p' || e.key === 'P' || e.key === 'ArrowLeft') &&
         currentIndex > 0
@@ -603,8 +631,10 @@ export const App: React.FC = () => {
     currentIndex,
     currentProblems,
     currentProblem,
+    currentResponse,
     mockSession,
     setCurrentActiveId,
+    handleResponseChange,
     handleToggleBookmark,
     handleToggleReview,
     handleCheckAnswer,
